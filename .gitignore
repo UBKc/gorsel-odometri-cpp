@@ -1,0 +1,8 @@
+build/
+cikti/
+kutuphane/
+__pycache__/
+*.pyc
+opencv.exe
+opencv-*/
+/yol*.txt
