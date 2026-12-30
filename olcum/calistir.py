@@ -13,7 +13,7 @@ ON_EK = "rgbd_dataset_"
 AYAR = ["freiburg1_xyz", "freiburg1_desk2"]
 TEST = ["freiburg1_desk", "freiburg1_room", "freiburg2_desk", "freiburg3_long_office_household", "freiburg3_walking_xyz"]
 SURUMLER = ["kare", "anahtar", "pencere"]
-OLCULER = ["ate_m", "rpe_m_s", "rpe_derece_s", "olcek", "anahtar", "kopan"]
+OLCULER = ["ate_m", "rpe_m_s", "rpe_derece_s", "olcek", "ate_olcekli_m", "anahtar", "kopan"]
 
 
 def kos(exe, veri, dizi, surum, tohum, cikti, ayarlar=()):

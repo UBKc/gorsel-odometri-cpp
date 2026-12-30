@@ -1,0 +1,62 @@
+name: derle
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  OPENCV: 5.1.0
+
+jobs:
+  derle:
+    strategy:
+      fail-fast: false
+      matrix:
+        sistem: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.sistem }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/cache@v6
+        id: onbellek
+        with:
+          path: kutuphane
+          key: opencv-${{ env.OPENCV }}-${{ matrix.sistem }}
+
+      - name: opencv (windows, hazir paket)
+        if: runner.os == 'Windows' && steps.onbellek.outputs.cache-hit != 'true'
+        run: |
+          curl -sSfL -o opencv.exe https://github.com/opencv/opencv/releases/download/$OPENCV/opencv-$OPENCV-windows.exe
+          ./opencv.exe -okutuphane -y
+
+      - name: opencv (ubuntu, kaynaktan)
+        if: runner.os == 'Linux' && steps.onbellek.outputs.cache-hit != 'true'
+        run: |
+          curl -sSfL https://github.com/opencv/opencv/archive/refs/tags/$OPENCV.tar.gz | tar xz
+          cmake -S opencv-$OPENCV -B opencv-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_LIST=core,imgproc,imgcodecs,features,geometry \
+            -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_opencv_apps=OFF -DCMAKE_INSTALL_PREFIX=$PWD/kutuphane/opencv
+          cmake --build opencv-build --target install
+
+      - name: derle, uyari varsa dur
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then yol=kutuphane/opencv/build; else yol=kutuphane/opencv/lib/cmake/opencv5; fi
+          cmake -S . -B build -DOpenCV_DIR:PATH=$yol -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build build --config Release --parallel 4
+
+      - name: birim testleri
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: ornek diziyle uctan uca
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then exe=build/Release/odometri.exe; else exe=build/odometri; fi
+          python -m pip install -q numpy
+          dizi=ornekler/freiburg1_xyz_20kare
+          for surum in kare anahtar pencere; do
+            $exe $dizi --surum $surum --cikti yol_$surum.txt
+            # gercek yoldan 2 cm'den fazla sapmamali
+            python olcum/degerlendir.py yol_$surum.txt $dizi/groundtruth.txt --sinir 0.02
+          done

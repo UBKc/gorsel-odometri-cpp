@@ -87,6 +87,8 @@ int main(int argc, char** argv) {
         std::vector<double> sureler;
         for (const KareYolu& k : kareler) {
             const cv::Mat renk = resim_oku(k.renk, cv::IMREAD_COLOR), derinlik = resim_oku(k.derinlik, cv::IMREAD_UNCHANGED);
+            if (derinlik.type() != CV_16U || derinlik.size() != renk.size())
+                throw std::runtime_error("derinlik 16 bit ve renkle ayni boyutta olmali: " + k.derinlik.u8string());
             // diskten okuma sureye dahil degil
             const auto t = std::chrono::steady_clock::now();
             if (!odometri.isle(k.zaman, renk, derinlik)) kopan++;

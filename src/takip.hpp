@@ -31,6 +31,10 @@ struct Kare {
     int no = 0;                          // anahtar kare numarasi
 };
 
+struct Eslesme {
+    int kose, nokta;  // karedeki kose, haritadaki nokta
+};
+
 struct HaritaNoktasi {
     Eigen::Vector3d yer;
     cv::Mat tanim;
@@ -51,8 +55,8 @@ private:
     };
 
     Kare kare_hazirla(const cv::Mat& renk, const cv::Mat& derinlik) const;
-    std::vector<Gozlem> kareyle_esle(const Kare& kare, const Kare& eski) const;
-    void haritayla_esle(const Kare& kare, std::vector<Gozlem>& gozlemler) const;
+    std::vector<Eslesme> kareyle_esle(const Kare& kare, const Kare& eski) const;
+    void haritayla_esle(const Kare& kare, std::vector<Eslesme>& eslesmeler) const;
     bool konum_bul(Kare& kare, const Kare& eski) const;
     bool anahtar_gerekli(const Kare& kare) const;
     void anahtar_kare_ekle(Kare kare);

@@ -32,7 +32,7 @@ def eslestir(tahmin, gercek, en_fazla=0.02):
     return t1[tamam], T1[tamam], T2[i[tamam]]
 
 
-# umeyama: hatayi en kucuk yapan donme ve oteleme. olcek sadece ayrica rapor ediliyor, hataya girmiyor
+# umeyama: hatayi en kucuk yapan donme, oteleme ve olcek
 def hizala(a, b):
     ma, mb = a.mean(0), b.mean(0)
     U, D, Vt = np.linalg.svd((b - mb).T @ (a - ma))
@@ -42,10 +42,12 @@ def hizala(a, b):
     return R, mb - R @ ma, olcek
 
 
-def ate(T, G):
-    R, t, olcek = hizala(T[:, :3, 3], G[:, :3, 3])
-    hata = np.linalg.norm(T[:, :3, 3] @ R.T + t - G[:, :3, 3], axis=1)
-    return np.sqrt((hata**2).mean()), olcek
+# asil olcum olceksiz, cunku derinlik zaten metre. olcekli hali sadece hatanin ne kadari olcekten geliyor diye
+def ate(T, G, olcekli=False):
+    a, b = T[:, :3, 3], G[:, :3, 3]
+    olcek = hizala(a, b)[2] if olcekli else 1.0
+    R, t, _ = hizala(olcek * a, b)
+    return np.sqrt((np.linalg.norm(olcek * a @ R.T + t - b, axis=1) ** 2).mean())
 
 
 # goreli hata: 1 saniye arayla iki kare arasindaki hareket, gercegindeki hareketle karsilastiriliyor
@@ -65,15 +67,19 @@ def goreli_hata(T, G, i, j):
 
 def degerlendir(tahmin, gercek):
     t, T, G = eslestir(yol_oku(tahmin), yol_oku(gercek))
-    a, olcek = ate(T, G)
     m, derece = rpe(t, T, G)
-    return {"ate_m": round(a, 5), "rpe_m_s": round(m, 5), "rpe_derece_s": round(derece, 4),
-            "olcek": round(olcek, 4), "eslesen_kare": len(t)}
+    return {"ate_m": round(ate(T, G), 5), "rpe_m_s": round(m, 5), "rpe_derece_s": round(derece, 4),
+            "olcek": round(hizala(T[:, :3, 3], G[:, :3, 3])[2], 4), "ate_olcekli_m": round(ate(T, G, True), 5),
+            "eslesen_kare": len(t)}
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("tahmin", type=Path)
     p.add_argument("gercek", type=Path)
+    p.add_argument("--sinir", type=float, help="ate bundan buyukse hata koduyla cikar")
     a = p.parse_args()
-    print(json.dumps(degerlendir(a.tahmin, a.gercek)))
+    sonuc = degerlendir(a.tahmin, a.gercek)
+    print(json.dumps(sonuc))
+    if a.sinir is not None and not sonuc["ate_m"] <= a.sinir:
+        raise SystemExit("ate siniri asti: %.3f > %.3f" % (sonuc["ate_m"], a.sinir))

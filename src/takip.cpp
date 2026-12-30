@@ -41,9 +41,9 @@ Kare Odometri::kare_hazirla(const cv::Mat& renk, const cv::Mat& derinlik) const 
 }
 
 // eski karede gorunen harita noktalarini tanimlayicilarina gore bu karede ariyorum
-std::vector<Gozlem> Odometri::kareyle_esle(const Kare& kare, const Kare& eski) const {
-    std::vector<Gozlem> gozlemler;
-    if (kare.tanim.rows < 2 || eski.tanim.empty()) return gozlemler;
+std::vector<Eslesme> Odometri::kareyle_esle(const Kare& kare, const Kare& eski) const {
+    std::vector<Eslesme> eslesmeler;
+    if (kare.tanim.rows < 2 || eski.tanim.empty()) return eslesmeler;
     std::vector<std::vector<cv::DMatch>> adaylar;
     cv::BFMatcher(cv::NORM_HAMMING).knnMatch(eski.tanim, kare.tanim, adaylar, 2);
     std::vector<bool> dolu(kare.olcum.size(), false);
@@ -51,18 +51,18 @@ std::vector<Gozlem> Odometri::kareyle_esle(const Kare& kare, const Kare& eski) c
         const int nokta = eski.nokta[a[0].queryIdx], kose = a[0].trainIdx;
         if (!harita.count(nokta) || dolu[kose] || a[0].distance > ayar.oran * a[1].distance) continue;
         dolu[kose] = true;
-        gozlemler.push_back({kose, nokta, kare.olcum[kose], kare.agirlik[kose]});
+        eslesmeler.push_back({kose, nokta});
     }
-    return gozlemler;
+    return eslesmeler;
 }
 
 // konum kabaca bilinince butun harita noktalarini resme izdusurup yakinindaki koselerle esliyorum
-void Odometri::haritayla_esle(const Kare& kare, std::vector<Gozlem>& gozlemler) const {
+void Odometri::haritayla_esle(const Kare& kare, std::vector<Eslesme>& eslesmeler) const {
     std::vector<bool> dolu(kare.olcum.size(), false);
     std::vector<int> eslesen;
-    for (const Gozlem& g : gozlemler) {
-        dolu[g.kare] = true;
-        eslesen.push_back(g.nokta);
+    for (const Eslesme& e : eslesmeler) {
+        dolu[e.kose] = true;
+        eslesen.push_back(e.nokta);
     }
     std::sort(eslesen.begin(), eslesen.end());
     // her nokta icin butun koselere bakmak yavasti, koseleri yaricap yuksekliginde seritlere ayiriyorum
@@ -86,28 +86,27 @@ void Odometri::haritayla_esle(const Kare& kare, std::vector<Gozlem>& gozlemler) 
         }
         if (kose < 0) continue;
         dolu[kose] = true;
-        gozlemler.push_back({kose, no, kare.olcum[kose], kare.agirlik[kose]});
+        eslesmeler.push_back({kose, no});
     }
 }
 
 bool Odometri::konum_bul(Kare& kare, const Kare& eski) const {
-    std::vector<Gozlem> gozlemler = kareyle_esle(kare, eski);
-    if (int(gozlemler.size()) < EN_AZ_NOKTA) return false;
+    std::vector<Eslesme> eslesmeler = kareyle_esle(kare, eski);
+    if (int(eslesmeler.size()) < EN_AZ_NOKTA) return false;
 
     // ransac yanlis eslesmelere ragmen ilk konumu veriyor
     std::vector<cv::Point3d> uzay;
     std::vector<cv::Point2d> piksel;
-    for (const Gozlem& g : gozlemler) {
-        const Eigen::Vector3d& p = harita.at(g.nokta).yer;
+    for (const Eslesme& e : eslesmeler) {
+        const Eigen::Vector3d& p = harita.at(e.nokta).yer;
         uzay.emplace_back(p.x(), p.y(), p.z());
-        piksel.emplace_back(g.olcum.x(), g.olcum.y());
+        piksel.emplace_back(kare.olcum[e.kose].x(), kare.olcum[e.kose].y());
     }
-    cv::Mat K(kamera_matrisi(kamera));
+    cv::Mat K(kamera_matrisi(kamera)), donme, oteleme;
     cv::UsacParams ransac;
     ransac.randomGeneratorState = ayar.tohum;
     ransac.threshold = ayar.ransac_piksel;
     ransac.maxIterations = 500;
-    cv::Mat donme, oteleme;
     std::vector<int> tutarli;
     if (!cv::solvePnPRansac(uzay, piksel, K, cv::noArray(), donme, oteleme, tutarli, ransac)) return false;
     if (int(tutarli.size()) < EN_AZ_NOKTA) return false;
@@ -118,21 +117,21 @@ bool Odometri::konum_bul(Kare& kare, const Kare& eski) const {
     // gauss-newton, haritayla yeniden esleme, tekrar gauss-newton. ransac'in sectiklerini degil butun
     // eslesmeleri veriyorum, secim tohuma gore degisip sonucu oynatiyordu, yanlislari huber zaten bastiriyor
     for (int tur = 0; tur < 2; tur++) {
-        if (tur == 1) haritayla_esle(kare, gozlemler);
+        if (tur == 1) haritayla_esle(kare, eslesmeler);
         std::vector<Eigen::Vector3d> yerler;
-        std::vector<Gozlem> sirali = gozlemler;
-        for (size_t i = 0; i < sirali.size(); i++) {
-            yerler.push_back(harita.at(gozlemler[i].nokta).yer);
-            sirali[i].nokta = int(i);
+        std::vector<Gozlem> gozlemler;
+        for (const Eslesme& e : eslesmeler) {
+            gozlemler.push_back({0, int(yerler.size()), kare.olcum[e.kose], kare.agirlik[e.kose]});
+            yerler.push_back(harita.at(e.nokta).yer);
         }
-        const std::vector<bool> uyuyor = konum_iyilestir(kamera, kare.poz, yerler, sirali);
-        std::vector<Gozlem> kalan;
-        for (size_t i = 0; i < gozlemler.size(); i++)
-            if (uyuyor[i]) kalan.push_back(gozlemler[i]);
-        gozlemler = kalan;
-        if (int(gozlemler.size()) < EN_AZ_NOKTA) return false;
+        const std::vector<bool> uyuyor = konum_iyilestir(kamera, kare.poz, yerler, gozlemler);
+        std::vector<Eslesme> kalan;
+        for (size_t i = 0; i < eslesmeler.size(); i++)
+            if (uyuyor[i]) kalan.push_back(eslesmeler[i]);
+        eslesmeler = kalan;
+        if (int(eslesmeler.size()) < EN_AZ_NOKTA) return false;
     }
-    for (const Gozlem& g : gozlemler) kare.nokta[g.kare] = g.nokta;
+    for (const Eslesme& e : eslesmeler) kare.nokta[e.kose] = e.nokta;
     return true;
 }
 
